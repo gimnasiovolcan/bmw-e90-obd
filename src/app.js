@@ -5,6 +5,7 @@ import { initLive } from './ui/live.js';
 import { initLog } from './ui/log.js';
 import { initTerminal } from './ui/terminal.js';
 import { emit, state } from './ui/state.js';
+import { isNativeApp } from './transport/native.js';
 
 function showScreen(name) {
   state.screen = name;
@@ -29,9 +30,10 @@ initTerminal();
 showScreen('connect');
 $('#boot-error')?.remove();
 
-// El service worker es opcional: algunos navegadores (WKWebView) no lo tienen.
+// El service worker es opcional: algunos navegadores (WKWebView) no lo tienen,
+// y en la app nativa los archivos ya van dentro.
 const local = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
-if ('serviceWorker' in navigator && !(local && new URLSearchParams(location.search).has('nosw'))) {
+if (!isNativeApp() && 'serviceWorker' in navigator && !(local && new URLSearchParams(location.search).has('nosw'))) {
   try {
     navigator.serviceWorker.register('./sw.js').catch(() => {});
   } catch {

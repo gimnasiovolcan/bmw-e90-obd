@@ -1,11 +1,12 @@
 // Cambia VERSION al publicar cualquier cambio para renovar la caché.
-const VERSION = 'v1';
+const VERSION = 'v2';
 const CACHE = `e90obd-${VERSION}`;
 const SHELL = [
   './', 'index.html', 'styles.css', 'manifest.webmanifest', 'icon.svg',
   'src/app.js', 'src/elm.js',
   'src/obd/parse.js', 'src/obd/pids.js', 'src/obd/dtc.js', 'src/obd/csv.js', 'src/obd/session.js',
   'src/transport/base.js', 'src/transport/ble.js', 'src/transport/serial.js', 'src/transport/simulator.js',
+  'src/transport/native.js',
   'src/ui/dom.js', 'src/ui/state.js', 'src/ui/connect.js', 'src/ui/faults.js', 'src/ui/live.js',
   'src/ui/log.js', 'src/ui/terminal.js',
 ];

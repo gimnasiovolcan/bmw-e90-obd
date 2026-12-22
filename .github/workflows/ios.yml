@@ -1,0 +1,107 @@
+# App nativa de iPhone: genera DiagnosisE90.ipa SIN FIRMAR y la publica en Releases.
+# Se firma e instala desde Windows con Sideloadly (ver README.md).
+name: iOS
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths-ignore: [README.md]
+
+permissions:
+  contents: write
+
+jobs:
+  ipa:
+    # Capacitor 9 exige Xcode 27.
+    runs-on: xcode-27
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+
+      - run: npm ci
+      - run: node --test
+      - run: npm run build:native
+
+      - name: Generar el proyecto de iOS
+        run: |
+          npx cap add ios
+          npx cap sync ios
+
+      - name: Info.plist e icono
+        run: |
+          plist=ios/App/App/Info.plist
+          set_key() {
+            /usr/libexec/PlistBuddy -c "Set :$1 $2" "$plist" 2>/dev/null \
+              || /usr/libexec/PlistBuddy -c "Add :$1 string $2" "$plist"
+          }
+          why='Diagnosis E90 usa Bluetooth para comunicarse con el lector OBD2 del coche.'
+          set_key NSBluetoothAlwaysUsageDescription "$why"
+          set_key NSBluetoothPeripheralUsageDescription "$why"
+          set_key CFBundleDisplayName 'Diagnosis E90'
+          # La interfaz es oscura: así la barra de estado se ve con texto claro.
+          set_key UIUserInterfaceStyle Dark
+          icons=ios/App/App/Assets.xcassets/AppIcon.appiconset
+          name=$(jq -r '.images[0].filename' "$icons/Contents.json")
+          test -f "$icons/$name"
+          cp resources/icon-1024.png "$icons/$name"
+
+      - name: Compilar sin firma
+        run: |
+          if [ -d ios/App/App.xcworkspace ]; then
+            project=(-workspace ios/App/App.xcworkspace)
+          else
+            project=(-project ios/App/App.xcodeproj)
+          fi
+          xcodebuild -version
+          xcodebuild "${project[@]}" -scheme App -configuration Release \
+            -sdk iphoneos -destination 'generic/platform=iOS' \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            CURRENT_PROJECT_VERSION="$GITHUB_RUN_NUMBER" \
+            build
+
+      - name: Comprobar y empaquetar
+        run: |
+          app=build/Build/Products/Release-iphoneos/App.app
+          test -f "$app/public/index.html"
+          test -f "$app/public/vendor/capacitor-ble.js"
+          plutil -extract NSBluetoothAlwaysUsageDescription raw "$app/Info.plist"
+          # Sin esta entrada el complemento Bluetooth no se registra al arrancar.
+          jq -e '.packageClassList | index("BluetoothLe")' "$app/capacitor.config.json"
+          mkdir Payload
+          cp -R "$app" Payload/
+          zip -qry DiagnosisE90.ipa Payload
+          ls -l DiagnosisE90.ipa
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: DiagnosisE90
+          path: DiagnosisE90.ipa
+          if-no-files-found: error
+
+      - name: Publicar la versión
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="ios-build-$GITHUB_RUN_NUMBER"
+          cat > notas.md <<NOTES
+          App de iPhone (iOS 16 o posterior), compilación $GITHUB_RUN_NUMBER del commit ${GITHUB_SHA::7}.
+
+          **El archivo \`DiagnosisE90.ipa\` está sin firmar**: no se puede instalar tocándolo en el iPhone.
+          Descárgalo en el ordenador e instálalo con **Sideloadly** y tu Apple ID. Los pasos están en el
+          [README](https://github.com/$GITHUB_REPOSITORY#iphone-app-nativa).
+
+          No se ha probado en un iPhone real ni con el adaptador Carly.
+          NOTES
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh release upload "$tag" DiagnosisE90.ipa --clobber
+          else
+            gh release create "$tag" DiagnosisE90.ipa --target "$GITHUB_SHA" \
+              --title "iPhone: compilación $GITHUB_RUN_NUMBER" --notes-file notas.md --latest
+          fi

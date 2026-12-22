@@ -6,7 +6,7 @@ Aplicación web de diagnosis OBD2 para BMW Serie 3 E90 (2005-2011) con un adapta
 
 ## Ejecutar en el ordenador
 
-Hace falta Node.js. No hay que instalar dependencias.
+Hace falta Node.js. La versión web no necesita instalar dependencias; `npm install` solo hace falta para preparar la app de iPhone.
 
 ```
 node server.mjs          # http://localhost:5173  (otro puerto: node server.mjs 8080)
@@ -15,7 +15,29 @@ node --test              # pruebas
 
 No funciona abriendo `index.html` como archivo: tiene que servirse por HTTP(S).
 
-## iPhone
+## iPhone: app nativa
+
+La misma aplicación empaquetada como app de iOS (16 o posterior). Usa el Bluetooth del propio sistema (CoreBluetooth), así que lista **todos** los servicios del adaptador sin tener que saber sus UUID de antemano. **Este camino no se ha probado en ningún iPhone real ni con el adaptador Carly**: solo se ha comprobado que compila y las pruebas con un Bluetooth simulado.
+
+Necesitas un PC con Windows, el iPhone, su cable USB y un Apple ID (sirve uno gratuito).
+
+1. En el PC, abre la página [Releases](https://github.com/gimnasiovolcan/bmw-e90-obd/releases/latest) y descarga `DiagnosisE90.ipa`. Está **sin firmar**: no se instala tocándolo en el iPhone.
+2. Instala [Sideloadly](https://sideloadly.io/). Necesita **iTunes e iCloud para Windows descargados de la web de Apple**, no las versiones de Microsoft Store; sigue las instrucciones de la propia web de Sideloadly para este paso.
+3. Conecta el iPhone por USB, desbloquéalo y pulsa «Confiar» en este ordenador.
+4. Abre Sideloadly, arrastra el `.ipa`, escribe tu Apple ID y pulsa *Start*. La contraseña la escribes tú; Sideloadly la envía a Apple para firmar la app. Es un programa de terceros: si prefieres no darle tu cuenta principal, crea un Apple ID aparte solo para esto (y si pide una contraseña específica de app, se genera en la web de tu cuenta de Apple).
+5. En el iPhone, activa **Ajustes → Privacidad y seguridad → Modo de desarrollador** (iOS 16 o posterior; el iPhone se reinicia). Después, en **Ajustes → General → VPN y gestión de dispositivos**, confía en tu Apple ID como desarrollador.
+6. Al abrir la app por primera vez, permite el uso de Bluetooth.
+
+Con un Apple ID gratuito:
+
+- La app **deja de abrirse a los 7 días**. Se reinstala igual (pasos 3 y 4); si la instalas encima, sin borrarla, conserva sus datos.
+- Solo puede haber **3 apps** instaladas de esta forma a la vez.
+
+Para probar con el coche, sigue [Probar con el adaptador](#probar-con-el-adaptador); en la app no hace falta tocar los UUID de **Ajustes**. La lista de dispositivos muestra todo lo que haya cerca (los que no anuncian nombre aparecen como «Unknown»). Si no conecta, copia el **Informe de conexión**: empieza por `[NATIVO]` y detalla cada servicio y característica.
+
+Cada cambio en `main` (salvo los que solo tocan este README) compila una versión nueva con GitHub Actions (`.github/workflows/ios.yml`). El proyecto de iOS no se guarda en el repositorio.
+
+## iPhone sin instalar nada: navegador Bluefy
 
 Apple no permite usar Bluetooth desde Safari ni desde Chrome en iPhone o iPad. **Este camino no se ha probado en ningún dispositivo real.**
 
@@ -68,9 +90,11 @@ Tras modificar cualquier archivo publicado, sube `VERSION` en `sw.js` (y añade 
 ## Estructura
 
 ```
-src/transport/  ble, serial y simulador (interfaz común)
+src/transport/  ble, native (app iOS), serial y simulador (interfaz común)
 src/elm.js      cola de comandos ELM327
 src/obd/        analizador, PIDs, DTC, CSV y sesión (sin DOM)
 src/ui/         pantallas
 test/           pruebas con node:test
+scripts/        build-native.mjs prepara www/ para la app (npm run build:native)
+resources/      icono de la app de iPhone
 ```

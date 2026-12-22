@@ -1,6 +1,7 @@
 import { Elm } from '../elm.js';
 import { ObdSession } from '../obd/session.js';
 import { BleTransport, normalizeUuid } from '../transport/ble.js';
+import { isNativeApp, NativeBleTransport } from '../transport/native.js';
 import { SerialTransport } from '../transport/serial.js';
 import { PROFILES, SimulatorTransport } from '../transport/simulator.js';
 import { $, copyText, h } from './dom.js';
@@ -135,14 +136,16 @@ function explainNoBluetooth() {
 
 export function initConnect() {
   const ble = $('#btn-ble');
-  if (!BleTransport.available()) {
+  // En la app de iPhone el Bluetooth es nativo: no depende de lo que ofrezca el navegador.
+  const native = isNativeApp();
+  if (!native && !BleTransport.available()) {
     ble.hidden = true;
     explainNoBluetooth();
   }
-  ble.addEventListener('click', () => connect(new BleTransport({
+  ble.addEventListener('click', () => connect(native ? new NativeBleTransport() : new BleTransport({
     extraServices: settings.extraServices.split(/[\s,;]+/).filter(Boolean),
   })));
-  $('#btn-serial').hidden = !SerialTransport.available();
+  $('#btn-serial').hidden = native || !SerialTransport.available();
   $('#btn-serial').addEventListener('click', () => connect(new SerialTransport({ baudRate: Number(settings.baud) })));
 
   const profile = $('#sim-profile');

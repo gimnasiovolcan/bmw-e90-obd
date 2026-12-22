@@ -1,0 +1,16 @@
+{
+  "appId": "com.e90diag.app",
+  "appName": "Diagnosis E90",
+  "webDir": "www",
+  "backgroundColor": "#0a0a0b",
+  "plugins": {
+    "BluetoothLe": {
+      "displayStrings": {
+        "scanning": "Buscando…",
+        "cancel": "Cancelar",
+        "availableDevices": "Dispositivos cercanos",
+        "noDeviceFound": "No se ha encontrado ninguno"
+      }
+    }
+  }
+}
