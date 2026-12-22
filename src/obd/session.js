@@ -1,0 +1,171 @@
+// Operaciones OBD2 de alto nivel sobre la capa ELM. Sin DOM.
+import { ObdError, detectError, parseResponse, splitResponses } from './parse.js';
+import { BITMAP_PIDS, decodePid, decodeStatus, hex2, supportedFromBitmap } from './pids.js';
+import { decodeDtcMessages } from './dtc.js';
+
+const RESTORE = ['ATE0', 'ATL0', 'ATS0', 'ATH1', 'ATAT1'];
+const PROTOCOLS = {
+  1: 'SAE J1850 PWM', 2: 'SAE J1850 VPW', 3: 'ISO 9141-2', 4: 'KWP2000 (init lenta)', 5: 'KWP2000 (init rápida)',
+  6: 'CAN 11 bits 500 kbit/s', 7: 'CAN 29 bits 500 kbit/s', 8: 'CAN 11 bits 250 kbit/s', 9: 'CAN 29 bits 250 kbit/s',
+};
+
+export function describeProtocol(num) {
+  if (num === '6') return 'CAN 500 kbit — E90 desde 2007';
+  if (['3', '4', '5'].includes(num)) return `Línea K — E90 hasta 2007 (${PROTOCOLS[num]})`;
+  return PROTOCOLS[num] ?? `Protocolo ${num || 'desconocido'}`;
+}
+
+export function ecuName(ecu) {
+  if (ecu === '7E8' || ['10', '11', '12'].includes(ecu)) return 'Motor (DME/DDE)';
+  if (ecu === '7E9' || ecu === '18') return 'Caja de cambios (EGS)';
+  return `Centralita ${ecu}`;
+}
+
+export class ObdSession {
+  constructor(elm) {
+    this.elm = elm;
+    this.family = 'can';
+    this.protocol = null;
+  }
+
+  async init({ onStep = () => {}, firstTimeout = 12000 } = {}) {
+    onStep('Reiniciando el adaptador…');
+    // ATZ puede devolver basura o no contestar en algunos clones: no es fatal.
+    await this.elm.command('ATZ', { timeout: Math.max(this.elm.timeout, 5000) }).catch((e) => {
+      if (e.code === 'DISCONNECTED' || e.code === 'WRITE') throw e;
+    });
+    onStep('Configurando el adaptador…');
+    let answered = 0;
+    for (const cmd of RESTORE.concat('ATSP0')) {
+      try {
+        await this.elm.command(cmd);
+        answered++;
+      } catch (e) {
+        if (e.code !== 'TIMEOUT') throw e;
+        if (!answered) {
+          throw new ObdError('NO_ADAPTER', 'El adaptador no responde a comandos ELM327. Copia el informe de conexión.');
+        }
+      }
+    }
+    const adapter = (await this.#optional('ATI')) ?? 'Desconocido';
+    const voltage = await this.#optional('ATRV');
+
+    onStep('Buscando el protocolo del coche (puede tardar unos segundos)…');
+    const reply = await this.elm.command('0100', { timeout: Math.max(firstTimeout, this.elm.timeout) });
+    const error = detectError(reply);
+    if (error) {
+      throw new ObdError(error, error === 'NO_DATA'
+        ? 'El coche no responde. Comprueba que el contacto está puesto.'
+        : undefined);
+    }
+    let num = ((await this.#optional('ATDPN')) ?? '').replace(/\s/g, '').toUpperCase();
+    if (num.length > 1 && num.startsWith('A')) num = num.slice(1);
+    this.protocol = num;
+    if (num) this.family = '6789'.includes(num) ? 'can' : 'legacy';
+    else this.family = parseResponse(reply, 'can').some((m) => m.ecu.startsWith('7E')) ? 'can' : 'legacy';
+    if (!parseResponse(reply, this.family).some((m) => m.bytes[0] === 0x41)) {
+      throw new ObdError('BAD_REPLY', 'Respuesta del coche no reconocida. Copia el informe de conexión.');
+    }
+    return { adapter, voltage, protocol: num, family: this.family, protocolName: describeProtocol(num) };
+  }
+
+  /** Vuelve a fijar el formato que espera el analizador (tras usar el terminal). */
+  async restore() {
+    for (const cmd of RESTORE) await this.elm.command(cmd).catch(() => {});
+  }
+
+  async #optional(cmd) {
+    try {
+      const reply = await this.elm.command(cmd);
+      return detectError(reply) ? null : reply.trim() || null;
+    } catch (e) {
+      if (e.code === 'DISCONNECTED') throw e;
+      return null;
+    }
+  }
+
+  readVoltage() {
+    return this.#optional('ATRV');
+  }
+
+  /** Petición OBD. NO DATA no es un error: devuelve noData. */
+  async request(hex, options) {
+    const reply = await this.elm.command(hex, options);
+    const error = detectError(reply);
+    if (error === 'NO_DATA') return { messages: [], noData: true };
+    if (error) throw new ObdError(error);
+    return { messages: parseResponse(reply, this.family), noData: false };
+  }
+
+  async readSupported() {
+    const supported = new Set();
+    for (const base of BITMAP_PIDS) {
+      const { messages } = await this.request(`01${hex2(base)}`);
+      for (const { bytes } of messages) {
+        if (bytes[0] === 0x41 && bytes[1] === base && bytes.length >= 6) {
+          supportedFromBitmap(base, bytes.slice(2, 6)).forEach((p) => supported.add(p));
+        }
+      }
+      if (!supported.has(base + 0x20)) break;
+    }
+    return supported;
+  }
+
+  /** Valor de un PID; si responden varias centralitas manda la del motor (dirección más baja). */
+  async readPid(pid) {
+    const { messages } = await this.request(`01${hex2(pid)}`);
+    const hit = messages
+      .filter((m) => m.bytes[0] === 0x41 && m.bytes[1] === pid)
+      .sort((a, b) => a.ecu.localeCompare(b.ecu))[0];
+    return hit ? decodePid(pid, hit.bytes.slice(2)) : null;
+  }
+
+  async readStatus() {
+    const { messages } = await this.request('0101');
+    const all = messages
+      .filter((m) => m.bytes[0] === 0x41 && m.bytes[1] === 0x01 && m.bytes.length > 2)
+      .map((m) => ({ ecu: m.ecu, ...decodeStatus(m.bytes.slice(2)) }));
+    if (!all.length) return null;
+    return { mil: all.some((s) => s.mil), count: all.reduce((n, s) => n + s.count, 0), ecus: all };
+  }
+
+  async readDtcMode(service) {
+    const { messages, noData } = await this.request(hex2(service));
+    const { negative } = splitResponses(messages, service);
+    const ecus = decodeDtcMessages(messages, { can: this.family === 'can', service });
+    return { ecus, negative, noData: noData || (!ecus.length && !negative.length) };
+  }
+
+  async readDtcs() {
+    return {
+      stored: await this.readDtcMode(0x03),
+      pending: await this.readDtcMode(0x07),
+      permanent: await this.readDtcMode(0x0a),
+    };
+  }
+
+  /** Modo 04: lo único que la app escribe en el coche. */
+  async clearDtcs() {
+    const reply = await this.elm.command('04', { timeout: Math.max(10000, this.elm.timeout) });
+    const error = detectError(reply);
+    if (error) throw new ObdError(error);
+    const { positive, negative } = splitResponses(parseResponse(reply, this.family), 0x04);
+    return { ok: positive.length > 0 && negative.length === 0, positive, negative };
+  }
+
+  async readVin() {
+    const { messages } = await this.request('0902');
+    const parts = messages
+      .filter((m) => m.bytes[0] === 0x49 && m.bytes[1] === 0x02)
+      .sort((a, b) => a.ecu.localeCompare(b.ecu));
+    if (!parts.length) return null;
+    const own = parts.filter((m) => m.ecu === parts[0].ecu);
+    // CAN: un solo mensaje. Línea K: varios, numerados en el tercer byte.
+    if (this.family !== 'can') own.sort((a, b) => a.bytes[2] - b.bytes[2]);
+    const chars = (this.family === 'can' ? own.slice(0, 1) : own)
+      .flatMap((m) => m.bytes.slice(3))
+      .filter((c) => c > 0x20 && c < 0x7f);
+    const vin = String.fromCharCode(...chars);
+    return vin.length === 17 ? vin : null;
+  }
+}

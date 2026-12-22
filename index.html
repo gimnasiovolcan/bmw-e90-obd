@@ -1,0 +1,149 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0a0a0b">
+  <meta name="color-scheme" content="dark">
+  <title>Diagnosis E90</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header>
+    <h1>Diagnosis <span>E90</span></h1>
+    <p id="status-pill" data-status="off" role="status" aria-live="polite">Sin conexión</p>
+  </header>
+
+  <main>
+    <p id="boot-error" class="notice">Cargando… Si este aviso no desaparece, abre la app desde un servidor (node server.mjs), no como archivo.</p>
+
+    <section id="screen-connect" class="screen" aria-label="Conexión">
+      <p id="no-ble" class="notice" hidden></p>
+      <button type="button" id="btn-ble" class="primary big">Conectar por Bluetooth LE</button>
+      <button type="button" id="btn-serial" hidden>Conectar por puerto serie</button>
+      <div class="sim-row">
+        <label for="sim-profile">Perfil del simulador</label>
+        <select id="sim-profile"></select>
+        <button type="button" id="btn-sim">Usar simulador</button>
+      </div>
+      <button type="button" id="btn-disconnect" hidden>Desconectar</button>
+      <p id="connect-message" class="message" aria-live="polite">Pon el contacto y conecta el lector al puerto OBD (bajo el salpicadero, lado del conductor).</p>
+      <dl id="car-info" class="panel" hidden></dl>
+
+      <details id="report" class="panel" hidden>
+        <summary>Informe de conexión</summary>
+        <button type="button" id="btn-copy-report">Copiar informe</button>
+        <p id="copy-result" class="muted" aria-live="polite"></p>
+        <pre id="report-text" tabindex="0"></pre>
+      </details>
+
+      <details class="panel">
+        <summary>Ajustes</summary>
+        <label for="set-services">UUID de servicios BLE adicionales (separados por comas)</label>
+        <input id="set-services" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="FFF0, 6e400001-…">
+        <p id="services-error" class="message error" aria-live="polite"></p>
+        <label for="set-fuel">Combustible</label>
+        <select id="set-fuel">
+          <option value="petrol">Gasolina</option>
+          <option value="diesel">Diésel</option>
+        </select>
+        <label for="set-baud">Velocidad del puerto serie (baudios)</label>
+        <select id="set-baud">
+          <option>9600</option>
+          <option>38400</option>
+          <option>115200</option>
+        </select>
+        <label for="set-timeout">Tiempo de espera por comando (segundos)</label>
+        <input id="set-timeout" type="number" min="2" max="30" step="1" inputmode="numeric">
+      </details>
+    </section>
+
+    <section id="screen-faults" class="screen" aria-label="Averías" hidden>
+      <p id="faults-offline" class="notice">Conecta primero con el coche o el simulador.</p>
+      <div class="row">
+        <button type="button" id="btn-read" class="primary">Leer averías</button>
+        <button type="button" id="btn-clear" class="danger">Borrar averías</button>
+      </div>
+      <p id="faults-message" class="message" aria-live="polite"></p>
+      <div id="faults-result"></div>
+    </section>
+
+    <section id="screen-live" class="screen" aria-label="En vivo" hidden>
+      <p id="live-offline" class="notice">Conecta primero con el coche o el simulador.</p>
+      <p id="live-rate" class="muted"></p>
+      <details class="panel">
+        <summary>Elegir datos</summary>
+        <div id="pid-picker"></div>
+      </details>
+      <p id="live-empty" class="muted" hidden>No hay ningún dato seleccionado.</p>
+      <div id="tiles"></div>
+      <article id="consumption" class="tile wide" hidden>
+        <h3>Consumo instantáneo (estimado)</h3>
+        <p class="reading"><span class="value" id="consumption-value">—</span><span class="unit" id="consumption-unit">L/100 km</span></p>
+        <p class="muted" id="consumption-note"></p>
+      </article>
+    </section>
+
+    <section id="screen-log" class="screen" aria-label="Registro" hidden>
+      <dl class="panel counters">
+        <dt>Muestras</dt><dd id="log-count">0</dd>
+        <dt>Duración</dt><dd id="log-duration">00:00</dd>
+      </dl>
+      <button type="button" id="btn-record" class="primary big" aria-pressed="false">Empezar a grabar</button>
+      <div class="row">
+        <button type="button" id="btn-export">Exportar CSV</button>
+        <button type="button" id="btn-copy-csv">Copiar CSV</button>
+        <button type="button" id="btn-log-clear">Vaciar</button>
+      </div>
+      <p id="log-message" class="message" aria-live="polite"></p>
+      <textarea id="csv-text" rows="8" readonly hidden aria-label="Contenido del CSV"></textarea>
+      <p class="muted">Se graban los datos marcados en «En vivo». La grabación solo avanza en las pantallas «En vivo» y «Registro», con la app visible y la pantalla del móvil encendida. El registro vive en memoria: expórtalo antes de cerrar.</p>
+    </section>
+
+    <section id="screen-terminal" class="screen" aria-label="Terminal" hidden>
+      <p id="term-offline" class="notice">Conecta primero con el coche o el simulador.</p>
+      <p class="warning">Atención: los comandos se envían tal cual, sin filtrar. Un comando equivocado puede modificar datos del coche.</p>
+      <div id="term-log" role="log" aria-live="polite" tabindex="0"></div>
+      <div class="quick">
+        <button type="button" data-command="ATI">ATI</button>
+        <button type="button" data-command="ATRV">ATRV</button>
+        <button type="button" data-command="ATDPN">ATDPN</button>
+        <button type="button" data-command="0100">0100</button>
+        <button type="button" data-command="03">03</button>
+      </div>
+      <form id="term-form" class="row">
+        <label for="term-input" class="sr-only">Comando</label>
+        <input id="term-input" type="text" autocomplete="off" autocorrect="off" autocapitalize="characters" spellcheck="false" placeholder="Comando (p. ej. 010C)">
+        <button type="submit" class="primary">Enviar</button>
+      </form>
+    </section>
+  </main>
+
+  <dialog id="confirm-clear" aria-labelledby="confirm-title">
+    <form method="dialog">
+      <div class="confirm-text">
+        <h2 id="confirm-title">¿Borrar las averías?</h2>
+        <p>Hazlo con el <strong>motor parado y el contacto puesto</strong>.</p>
+        <p>Se apagará el testigo, se borrarán los datos congelados y se <strong>reiniciarán los monitores de diagnóstico</strong> (readiness): la ITV puede rechazar el coche hasta que vuelvan a completarse tras varios días de uso.</p>
+        <p class="muted">Si la causa sigue presente, la avería volverá a aparecer. Los códigos permanentes no se borran así.</p>
+      </div>
+      <div class="row">
+        <button type="submit" value="cancel" autofocus>Cancelar</button>
+        <button type="submit" value="confirm" class="danger">Sí, borrar</button>
+      </div>
+    </form>
+  </dialog>
+
+  <nav aria-label="Secciones">
+    <button type="button" data-screen="connect"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3v5M15 3v5M6 8h12v3a6 6 0 0 1-12 0zM12 17v4"/></svg>Conexión</button>
+    <button type="button" data-screen="faults"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4 2.5 20h19zM12 10v4M12 17v.5"/></svg>Averías</button>
+    <button type="button" data-screen="live"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 18a9 9 0 1 1 16 0M12 14l4-5"/></svg>En vivo</button>
+    <button type="button" data-screen="log"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h9l4 4v14H6zM9 12h7M9 16h7"/></svg>Registro</button>
+    <button type="button" data-screen="terminal"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m4 7 5 5-5 5M12 18h8"/></svg>Terminal</button>
+  </nav>
+
+  <script type="module" src="src/app.js"></script>
+</body>
+</html>

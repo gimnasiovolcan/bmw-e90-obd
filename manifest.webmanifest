@@ -1,0 +1,14 @@
+{
+  "name": "Diagnosis E90",
+  "short_name": "Diagnosis E90",
+  "description": "Diagnosis OBD2 para BMW E90 con adaptador ELM327 Bluetooth LE",
+  "lang": "es-ES",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#0a0a0b",
+  "theme_color": "#0a0a0b",
+  "icons": [
+    { "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }
+  ]
+}
