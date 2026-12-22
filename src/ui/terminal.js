@@ -17,7 +17,7 @@ function render() {
 }
 
 async function send(command) {
-  if (!state.elm || state.status === 'connecting' || state.probing || !command.trim()) return;
+  if (!state.elm || state.status === 'connecting' || state.probing || state.faultsBusy || !command.trim()) return;
   if (/^\s*at/i.test(command)) dirty = true;
   try {
     await state.elm.command(command, { timeout: Math.max(12000, state.elm.timeout) });
@@ -40,7 +40,7 @@ export function initTerminal() {
   const update = () => {
     const off = state.status !== 'on' && state.status !== 'limited';
     for (const el of document.querySelectorAll('.quick button, #term-form input, #term-form button')) {
-      el.disabled = off || state.probing;
+      el.disabled = off || state.probing || state.faultsBusy;
     }
     $('#term-offline').hidden = !off;
   };
@@ -51,6 +51,7 @@ export function initTerminal() {
     render();
   });
   on('traffic', render);
+  on('busy', update);
   on('probe', () => {
     dirty = false; // la prueba termina reinicializando el adaptador
     update();
@@ -58,7 +59,7 @@ export function initTerminal() {
   on('screen', (screen) => {
     if (screen === 'terminal') return render();
     // Los comandos AT escritos a mano pueden cambiar el formato de las respuestas.
-    if (dirty && state.status === 'on' && !state.probing) {
+    if (dirty && state.status === 'on' && !state.probing && !state.faultsBusy) {
       dirty = false;
       state.session.restore();
     }

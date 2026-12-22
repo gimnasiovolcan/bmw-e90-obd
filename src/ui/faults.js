@@ -1,4 +1,5 @@
 import { describeDtc } from '../obd/dtc.js';
+import { PID_MAP } from '../obd/pids.js';
 import { ecuName } from '../obd/session.js';
 import { $, h } from './dom.js';
 import { emit, on, state } from './state.js';
@@ -11,11 +12,13 @@ const KINDS = [
 const TITLES = { stored: 'confirmadas (modo 03)', pending: 'pendientes (modo 07)', permanent: 'permanentes (modo 0A)' };
 
 let busy = false;
+let frozen = null; // captura detectada: {session, ecu, code}
 
 function update() {
   const off = state.status !== 'on' || busy || state.probing;
   $('#btn-read').disabled = off;
   $('#btn-clear').disabled = off;
+  $('#btn-freeze').disabled = off || frozen?.session !== state.session;
   $('#faults-offline').hidden = state.status === 'on';
 }
 
@@ -85,15 +88,111 @@ function render(result, status) {
   $('#faults-result').replaceChildren(...out);
 }
 
+function renderMonitors(status) {
+  const out = [];
+  if (!status) out.push(h('p', { class: 'muted' }, 'No se han podido leer los monitores.'));
+  for (const { ecu, monitors } of status?.ecus ?? []) {
+    if (status.ecus.length > 1) out.push(h('h3', {}, `${ecuName(ecu)} · ${ecu}`));
+    if (!monitors) {
+      out.push(h('p', { class: 'muted' }, 'No se han podido leer los monitores.'));
+      continue;
+    }
+    const list = monitors.monitors;
+    if (!list.length) {
+      out.push(h('p', { class: 'muted' }, 'Esta centralita no declara ningún monitor.'));
+      continue;
+    }
+    out.push(h('p', {}, `${list.filter((m) => m.complete).length} de ${list.length} monitores completados`));
+    out.push(h('ul', { class: 'dtc-list' }, list.map(({ name, complete }) => h('li', {},
+      h('span', {}, name),
+      h('span', { class: `chip ${complete ? 'done' : 'pending'}` }, complete ? 'Completado' : 'Pendiente')))));
+  }
+  $('#monitors-result').replaceChildren(...out);
+  $('#monitors').hidden = false;
+}
+
+const freezeSay = (text, isError = false) => {
+  $('#freeze-message').textContent = text;
+  $('#freeze-message').classList.toggle('error', isError);
+};
+
+function resetSections() {
+  frozen = null;
+  $('#monitors').hidden = true;
+  $('#monitors-result').replaceChildren();
+  $('#freeze').hidden = true;
+  $('#freeze-summary').textContent = '';
+  $('#btn-freeze').hidden = true;
+  $('#freeze-values').hidden = true;
+  $('#freeze-values').replaceChildren();
+  freezeSay('');
+}
+
+/** Una sola petición: saber si hay captura. Los valores se piden con el botón. */
+async function checkFreeze(session) {
+  let found = null;
+  let failure = null;
+  try {
+    found = await session.readFreezeDtc();
+  } catch (error) {
+    if (error.code === 'DISCONNECTED') throw error;
+    failure = error;
+  }
+  if (state.session !== session) return;
+  $('#freeze').hidden = false;
+  if (failure) return freezeSay(failure.message, true);
+  if (!found) {
+    $('#freeze-summary').textContent = 'No hay datos congelados guardados.';
+    return;
+  }
+  frozen = { session, ...found };
+  const { text, source } = describeDtc(found.code);
+  $('#freeze-summary').textContent = `El coche guardó las condiciones en el momento de la avería ${found.code}`
+    + (source === 'tabla' ? ` (${text})` : '');
+  $('#btn-freeze').hidden = false;
+}
+
+async function loadFreeze() {
+  const { session } = state;
+  if (frozen?.session !== session) return;
+  $('#freeze-values').hidden = true;
+  freezeSay('Leyendo datos congelados…');
+  try {
+    const values = await session.readFreezeFrame(frozen.ecu, {
+      onProgress: (n, total) => { if (state.session === session) freezeSay(`Leyendo ${n} de ${total}…`); },
+    });
+    if (state.session !== session) return;
+    $('#freeze-values').replaceChildren(...values.flatMap(({ pid, value }) => {
+      const { name, unit, decimals } = PID_MAP.get(pid);
+      const text = value.toLocaleString('es-ES', {
+        minimumFractionDigits: decimals, maximumFractionDigits: decimals, useGrouping: false,
+      });
+      return [h('dt', {}, name), h('dd', {}, `${text} ${unit}`)];
+    }));
+    $('#freeze-values').hidden = !values.length;
+    freezeSay(values.length ? '' : 'El coche no ha dado ningún valor que la app sepa mostrar.');
+  } catch (error) {
+    freezeSay(error.message, true);
+  }
+}
+
 /** @returns {Promise<string>} resumen de lo leído */
 async function read() {
   const { session } = state;
   say('Leyendo averías…');
   $('#faults-result').replaceChildren(); // si falla, que no quede a la vista una lectura anterior
-  const status = await session.readStatus();
+  resetSections();
+  // Sin el 0101 se siguen leyendo las averías; testigo y monitores quedan «sin datos».
+  const status = await session.readStatus().catch((error) => {
+    if (error.code === 'DISCONNECTED') throw error;
+    return null;
+  });
   const result = await session.readDtcs();
   if (state.session !== session) return '';
   render(result, status);
+  renderMonitors(status);
+  await checkFreeze(session);
+  if (state.session !== session) return '';
   const { text, isError } = dtcSummary(result);
   say(text, isError);
   return text;
@@ -131,6 +230,7 @@ async function clear() {
 export function initFaults() {
   const dialog = $('#confirm-clear');
   $('#btn-read').addEventListener('click', () => guard(read));
+  $('#btn-freeze').addEventListener('click', () => guard(loadFreeze));
   $('#btn-clear').addEventListener('click', () => {
     if (typeof dialog.showModal === 'function') {
       dialog.returnValue = '';
@@ -146,6 +246,7 @@ export function initFaults() {
   on('status', (status) => {
     if (status === 'connecting') {
       $('#faults-result').replaceChildren();
+      resetSections();
       say('');
     }
     update();

@@ -11,7 +11,7 @@ let running = false;
 const selected = () => settings.selection.filter((p) => PID_MAP.has(p) && state.supported.has(p));
 
 // Se sondea en «En vivo»; en «Registro» solo si se está grabando.
-const shouldPoll = () => state.status === 'on' && !state.probing && !document.hidden
+const shouldPoll = () => state.status === 'on' && !state.probing && !state.faultsBusy && !document.hidden
   && (state.screen === 'live' || (state.screen === 'log' && state.recording));
 
 const format = (value, decimals) => (value === null || value === undefined ? '—'
@@ -188,6 +188,7 @@ export function initLive() {
   on('screen', loop);
   on('recording', loop);
   on('probe', loop);
+  on('busy', loop);
   on('settings', () => showConsumption({}));
   document.addEventListener('visibilitychange', loop);
   refresh();

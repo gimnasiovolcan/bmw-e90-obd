@@ -123,7 +123,10 @@ pre {
 .chip { font-size: .75rem; border: 1px solid var(--line); border-radius: 99px; padding: 2px 10px; }
 .chip.stored { background: var(--accent); border-color: var(--accent); color: #140700; font-weight: 700; }
 .chip.pending { border-color: var(--accent); color: var(--accent); }
-.chip.permanent { border-color: var(--text); }
+.chip.permanent, .chip.done { border-color: var(--text); }
+
+#monitors, #freeze { margin-top: 24px; }
+#btn-freeze { width: 100%; }
 
 #pid-picker { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 0 12px; }
 .check { display: flex; align-items: center; gap: 10px; min-height: 44px; margin: 0; color: var(--text); }

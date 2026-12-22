@@ -68,6 +68,18 @@
       </div>
       <p id="faults-message" class="message" aria-live="polite"></p>
       <div id="faults-result"></div>
+      <section id="monitors" aria-labelledby="monitors-title" hidden>
+        <h2 id="monitors-title">Monitores de preparación (ITV)</h2>
+        <div id="monitors-result"></div>
+        <p class="muted">Tras borrar averías o desconectar la batería, los monitores se reinician y necesitan varios trayectos para completarse.</p>
+      </section>
+      <section id="freeze" aria-labelledby="freeze-title" hidden>
+        <h2 id="freeze-title">Datos congelados</h2>
+        <p id="freeze-summary"></p>
+        <button type="button" id="btn-freeze" hidden>Leer datos congelados</button>
+        <p id="freeze-message" class="message" aria-live="polite"></p>
+        <dl id="freeze-values" class="panel" hidden></dl>
+      </section>
     </section>
 
     <section id="screen-live" class="screen" aria-label="En vivo" hidden>

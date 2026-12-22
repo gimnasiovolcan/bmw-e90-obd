@@ -20,6 +20,12 @@ const dtcBytes = (code) => {
 
 const COMMON_PIDS = [0x01, 0x04, 0x05, 0x06, 0x07, 0x0b, 0x0c, 0x0d, 0x0e, 0x0f, 0x10, 0x11, 0x1f, 0x21];
 
+// Trama congelada (modo 02): 45 % de carga, 85 °C, 2150 rpm, 72 km/h y 22 % de mariposa.
+const FREEZE = { 0x04: [0x73], 0x05: [0x7d], 0x0c: [0x21, 0x98], 0x0d: [0x48], 0x11: [0x38] };
+
+// PID 01, bytes B, C y D. Motor de gasolina: EVAP pendiente. La caja solo vigila sus componentes.
+const MONITORS = { engine: [0x07, 0x65, 0x04], gearbox: [0x04, 0x00, 0x00] };
+
 function createEcus(profile) {
   const engine = {
     id: profile === 'can' ? '7E8' : '12',
@@ -28,9 +34,13 @@ function createEcus(profile) {
     pending: ['P0302'],
     permanent: ['P0420'],
     vin: true,
+    monitors: MONITORS.engine,
+    freeze: true,
   };
   if (profile !== 'can') return [engine];
-  const gearbox = { id: '7E9', pids: [0x01, 0x05, 0x0c, 0x0d], stored: ['P0715'], pending: [], permanent: [] };
+  const gearbox = {
+    id: '7E9', pids: [0x01, 0x05, 0x0c, 0x0d], stored: ['P0715'], pending: [], permanent: [], monitors: MONITORS.gearbox,
+  };
   return [engine, gearbox];
 }
 
@@ -250,6 +260,13 @@ export class SimulatorTransport extends Transport {
       const padded = [0, 0, 0, ...vin];
       return [0, 1, 2, 3, 4].map((i) => [0x49, 0x02, i + 1, ...padded.slice(i * 4, i * 4 + 4)]);
     }
+    if (mode === 0x02 && ecu.freeze && cmd.length === 6 && cmd.endsWith('00')) {
+      const [code] = ecu.stored;
+      if (pid === 0x02) return [[0x42, 0x02, 0x00, ...(code ? dtcBytes(code) : [0, 0])]];
+      if (!code) return [];
+      if (pid === 0x00) return [[0x42, 0x00, 0x00, ...bitmap([0x02, ...Object.keys(FREEZE).map(Number)], 0)]];
+      return FREEZE[pid] ? [[0x42, pid, 0x00, ...FREEZE[pid]]] : [];
+    }
     if (mode !== 0x01 || cmd.length < 4) return [];
     if (pid % 0x20 === 0) {
       if (pid !== 0 && !ecu.pids.some((p) => p > pid)) return [];
@@ -258,7 +275,9 @@ export class SimulatorTransport extends Transport {
     if (!ecu.pids.includes(pid)) return [];
     if (pid === 0x01) {
       const count = ecu.stored.length;
-      return [[0x41, 0x01, (count ? 0x80 : 0) | count, 0x07, 0x65, 0x00]];
+      const [b, c, d] = ecu.monitors;
+      // Tras borrar, todos los monitores no continuos vuelven a estar pendientes.
+      return [[0x41, 0x01, (count ? 0x80 : 0) | count, b, c, this.cleared ? c : d]];
     }
     const data = pidData(pid, liveValues(this.#time()), this.cleared);
     return data ? [[0x41, pid, ...data]] : [];

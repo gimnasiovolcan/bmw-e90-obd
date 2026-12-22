@@ -59,6 +59,31 @@ export function decodeStatus(data) {
   return { mil: (data[0] & 0x80) !== 0, count: data[0] & 0x7f };
 }
 
+// Monitores de preparación (bytes B, C y D del PID 01). Bit 0 primero; null = reservado.
+const CONTINUOUS = ['Fallos de encendido', 'Sistema de combustible', 'Componentes'];
+const SPARK = [
+  'Catalizador', 'Catalizador calefactado', 'Sistema evaporativo (EVAP)', 'Aire secundario',
+  null, 'Sonda de oxígeno', 'Calefacción de la sonda de oxígeno', 'EGR',
+];
+const COMPRESSION = [
+  'Catalizador NMHC', 'Tratamiento de NOx (SCR)', null, 'Presión de sobrealimentación',
+  null, 'Sensor de gases de escape', 'Filtro de partículas', 'EGR/VVT',
+];
+
+/** Monitores soportados según los 4 bytes del PID 01, o null si no están los cuatro. */
+export function decodeMonitors(data) {
+  if (data.length < 4) return null;
+  const [, b, c, d] = data;
+  const ignition = b & 0x08 ? 'compression' : 'spark';
+  const monitors = [];
+  const add = (name, supported, incomplete) => {
+    if (name && supported) monitors.push({ name, complete: !incomplete });
+  };
+  CONTINUOUS.forEach((name, i) => add(name, b & (1 << i), b & (0x10 << i)));
+  (ignition === 'spark' ? SPARK : COMPRESSION).forEach((name, i) => add(name, c & (1 << i), d & (1 << i)));
+  return { ignition, monitors };
+}
+
 export const FUELS = {
   petrol: { label: 'Gasolina', afr: 14.7, density: 745 },
   diesel: { label: 'Diésel', afr: 14.5, density: 832 },

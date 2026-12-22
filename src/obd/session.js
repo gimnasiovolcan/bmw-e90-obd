@@ -1,7 +1,7 @@
 // Operaciones OBD2 de alto nivel sobre la capa ELM. Sin DOM.
 import { ObdError, detectError, parseReply, parseResponse, splitResponses, unrecognized } from './parse.js';
-import { BITMAP_PIDS, decodePid, decodeStatus, hex2, supportedFromBitmap } from './pids.js';
-import { decodeDtcMessages } from './dtc.js';
+import { BITMAP_PIDS, PID_MAP, decodeMonitors, decodePid, decodeStatus, hex2, supportedFromBitmap } from './pids.js';
+import { decodeDtc, decodeDtcMessages } from './dtc.js';
 
 const RESTORE = ['ATE0', 'ATL0', 'ATS0', 'ATH1', 'ATAT1'];
 const PROTOCOLS = {
@@ -158,9 +158,70 @@ export class ObdSession {
     const { messages } = await this.request('0101');
     const all = messages
       .filter((m) => m.bytes[0] === 0x41 && m.bytes[1] === 0x01 && m.bytes.length > 2)
-      .map((m) => ({ ecu: m.ecu, ...decodeStatus(m.bytes.slice(2)) }));
+      .map((m) => ({ ecu: m.ecu, ...decodeStatus(m.bytes.slice(2)), monitors: decodeMonitors(m.bytes.slice(2)) }));
     if (!all.length) return null;
     return { mil: all.some((s) => s.mil), count: all.reduce((n, s) => n + s.count, 0), ecus: all };
+  }
+
+  /**
+   * Modo 02, trama 00. NO DATA o un «ERROR» del lector significan que el coche no lo ofrece: null.
+   * Devuelve las positivas al PID pedido (puede no haber ninguna si el coche contesta 7F).
+   */
+  async #freezeRequest(pid) {
+    const reply = await this.elm.command(`02${hex2(pid)}00`);
+    const error = detectError(reply);
+    if (error === 'NO_DATA' || error === 'ERROR') return null;
+    if (error) throw new ObdError(error);
+    const messages = parseReply(reply, this.family, 0x02);
+    const positive = messages.filter((m) => m.bytes[0] === 0x42);
+    const hits = positive.filter((m) => m.bytes[1] === pid && m.bytes[2] === 0x00 && m.bytes.length > 3);
+    if (positive.length && !hits.length) throw unrecognized(reply);
+    return { hits: hits.sort((a, b) => a.ecu.localeCompare(b.ecu)), reply };
+  }
+
+  /** Avería que provocó la captura de datos congelados: {ecu, code}, o null si no hay. */
+  async readFreezeDtc() {
+    const result = await this.#freezeRequest(0x02);
+    if (!result) return null;
+    if (result.hits.some((m) => m.bytes.length < 5)) throw unrecognized(result.reply);
+    const hit = result.hits.find((m) => m.bytes[3] || m.bytes[4]);
+    return hit ? { ecu: hit.ecu, code: decodeDtc(hit.bytes[3], hit.bytes[4]) } : null;
+  }
+
+  /** PIDs que la centralita `ecu` guardó en la trama 00. */
+  async #readFreezeSupported(ecu) {
+    const supported = new Set();
+    for (const base of BITMAP_PIDS) {
+      let result;
+      try {
+        result = await this.#freezeRequest(base);
+      } catch (error) {
+        // Como en el modo 01: sin el primer bloque no hay nada; los siguientes solo añaden datos.
+        if (!base || error.code === 'DISCONNECTED') throw error;
+        break;
+      }
+      const hit = result?.hits.find((m) => m.ecu === ecu && m.bytes.length >= 7);
+      if (hit) supportedFromBitmap(base, hit.bytes.slice(3, 7)).forEach((p) => supported.add(p));
+      if (!supported.has(base + 0x20)) break;
+    }
+    return supported;
+  }
+
+  /** Valores congelados que la app sabe decodificar. Un PID que falle se omite. */
+  async readFreezeFrame(ecu, { onProgress = () => {} } = {}) {
+    const pids = [...await this.#readFreezeSupported(ecu)].filter((p) => PID_MAP.has(p));
+    const values = [];
+    for (const [i, pid] of pids.entries()) {
+      onProgress(i + 1, pids.length);
+      try {
+        const hit = (await this.#freezeRequest(pid))?.hits.find((m) => m.ecu === ecu);
+        const value = hit ? decodePid(pid, hit.bytes.slice(3)) : null;
+        if (value !== null) values.push({ pid, value });
+      } catch (error) {
+        if (error.code === 'DISCONNECTED') throw error;
+      }
+    }
+    return values;
   }
 
   async readDtcMode(service) {

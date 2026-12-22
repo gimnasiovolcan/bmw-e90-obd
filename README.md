@@ -1,6 +1,9 @@
 # Diagnosis E90
 
-Aplicación web de diagnosis OBD2 para BMW Serie 3 E90 (2005-2011) con un adaptador tipo ELM327 por Bluetooth LE. Lee y borra averías genéricas, muestra datos en vivo, graba un registro exportable a CSV y tiene un terminal.
+Aplicación web de diagnosis OBD2 para BMW Serie 3 E90 (2005-2011) con un adaptador tipo ELM327 por Bluetooth LE. Lee y borra averías genéricas, muestra los monitores de preparación (los que mira la ITV) y los datos congelados de la avería, muestra datos en vivo, graba un registro exportable a CSV y tiene un terminal.
+
+- **Monitores de preparación**: al leer averías, lista los monitores que declara cada centralita (completado o pendiente). Solo probado con el simulador; la decodificación se comprueba además con la respuesta `00 06 80 80` de un coche real, pero la pantalla no se ha probado en el coche.
+- **Datos congelados** (modo 02): indica si el coche guardó las condiciones de una avería y las muestra bajo demanda. Solo probado con el simulador.
 
 **Estado: probado en un coche real solo lo básico (BMW E90 de 2006 por línea K con el lector Carly CUA-V200: conexión, bastidor, testigo y lectura de averías con 0 códigos). El resto de funciones solo se ha probado con el simulador incluido. Ver [Probar con el adaptador](#probar-con-el-adaptador).**
 
