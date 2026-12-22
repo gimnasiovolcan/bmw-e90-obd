@@ -2,7 +2,7 @@
 
 Aplicación web de diagnosis OBD2 para BMW Serie 3 E90 (2005-2011) con un adaptador tipo ELM327 por Bluetooth LE. Lee y borra averías genéricas, muestra datos en vivo, graba un registro exportable a CSV y tiene un terminal.
 
-**Estado: las funciones de diagnosis solo se han probado con el simulador incluido, no en un coche real. El lector Carly CUA-V200 probado no es compatible (ver [Probar con el adaptador](#probar-con-el-adaptador)).**
+**Estado: probado en un coche real solo lo básico (BMW E90 de 2006 por línea K con el lector Carly CUA-V200: conexión, bastidor, testigo y lectura de averías con 0 códigos). El resto de funciones solo se ha probado con el simulador incluido. Ver [Probar con el adaptador](#probar-con-el-adaptador).**
 
 ## Ejecutar en el ordenador
 
@@ -55,7 +55,9 @@ Para probar en un Android sin publicar la app: activa la depuración USB, conect
 
 ## Probar con el adaptador
 
-Hace falta un adaptador que hable de verdad ELM327. El lector **Carly CUA-V200** probado se conecta por Bluetooth (servicio `ffe0`), pero responde el texto fijo `Health360` a todas las órdenes menos `ATI`: **no es compatible**. La app lo detecta, lo dice y no muestra averías ni datos en vivo.
+Hace falta un adaptador que hable ELM327. El lector **Carly CUA-V200** (firmware `carly-universal v200`, servicio Bluetooth `ffe0`) funciona para OBD2 genérico: en un E90 de 2006 conectó por línea K (KWP2000, inicialización rápida) y respondió a los modos 01, 03, 07 y 09. No da acceso a los módulos BMW: el motor no contesta a las peticiones propias de BMW por ese canal, no hay D-CAN en ese coche y el lector rechaza las órdenes de inicialización manual (`ATFI`, `ATSI`).
+
+Ese mismo lector respondió una vez el texto fijo `Health360` a todas las órdenes menos `ATI`; minutos después, sin cambiar nada en la app, funcionó. No se sabe qué lo provoca (quizá el contacto quitado o la app de Carly abierta). La app lo detecta, lo dice y no muestra averías ni datos en vivo.
 
 1. Enchufa el lector al puerto OBD (bajo el salpicadero, lado del conductor) y pon el contacto.
 2. Cierra la app de Carly: el adaptador solo admite una conexión a la vez. No lo emparejes desde los ajustes de Bluetooth del teléfono.
@@ -88,7 +90,7 @@ Los datos, las averías y el VIN del simulador son inventados.
 - Borrar averías reinicia los monitores de diagnóstico y no elimina los códigos permanentes.
 - El consumo instantáneo es una estimación a partir del caudalímetro; en diésel puede desviarse muchísimo.
 - La velocidad de refresco depende del protocolo y del número de datos marcados: en línea K es lenta.
-- El lector Carly CUA-V200 probado no sirve (responde `Health360`); no se sabe cómo se comportan otras versiones de Carly.
+- Con el lector Carly CUA-V200 solo hay OBD2 genérico (motor); los demás módulos BMW no son accesibles. No se sabe cómo se comportan otras versiones de Carly.
 - La grabación se pausa al salir de «En vivo»/«Registro», al ocultar la app o al apagarse la pantalla, y se pierde al cerrar la página.
 
 ## Cambios y caché

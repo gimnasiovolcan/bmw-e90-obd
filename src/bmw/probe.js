@@ -4,7 +4,7 @@ import { cleanLines, detectError } from '../obd/parse.js';
 import { describeProtocol } from '../obd/session.js';
 
 // Debe coincidir con VERSION de sw.js (lo comprueba una prueba).
-export const APP_VERSION = 'v4';
+export const APP_VERSION = 'v5';
 const TIMEOUT = 12000; // la inicialización a 5 baudios tarda
 
 export const IDENTIFY = ['ATI', 'AT@1', 'AT@2', 'STI', 'STDI', 'ATRV', 'ATIGN', 'ATDP', 'ATDPN'];

@@ -126,3 +126,29 @@ test('prueba BMW: el texto fijo repetido encabeza el resumen', async () => {
   const normal = await runProbe(async (c) => (c.startsWith('AT') ? 'OK' : 'NO DATA'));
   assert.doesNotMatch(normal.text, /no es un ELM327 funcional/);
 });
+
+// Respuestas reales del lector Carly CUA-V200 en un E90 de 2006 (prueba de compatibilidad, v3).
+// ATE0/ATL0/ATAT1 con «ERROR 1002» es el peor caso: no se sabe qué contestó a esas tres.
+const carlyReal = (command) => ({
+  ATZ: 'ELM327 v1.4 v100 HEALTH FF FF', ATI: 'ELM327 v1.4 v100 HEALTH FF FF',
+  ATE0: 'ERROR 1002', ATL0: 'ERROR 1002', ATAT1: 'ERROR 1002',
+  ATRV: '14.16', ATDPN: 'A5',
+  '0100': '86 F1 12 41 00 98 3B 00 11 AE ',
+  '0101': '86 F1 12 41 01 00 06 80 80 D1 ',
+  '03': '87 F1 12 43 00 00 00 00 00 00 CD ',
+  '07': '87 F1 12 47 00 00 00 00 00 00 D1 ',
+}[command] ?? (command.startsWith('AT') ? 'OK' : 'NO DATA'));
+
+test('lector Carly real: conecta por línea K, da el voltaje sin «V» y lee 0 códigos de verdad', async () => {
+  const { session } = open(carlyReal);
+  const info = await session.init();
+  assert.equal(info.protocol, '5');
+  assert.equal(info.family, 'legacy');
+  assert.equal(info.voltage, '14.16 V');
+  for (const mode of ['03', '07']) {
+    const { messages, noData } = await session.request(mode);
+    assert.equal(noData, false);
+    assert.deepEqual(messages.map((m) => m.ecu), ['12']);
+    assert.equal(decodeDtcMessages(messages, 'legacy', parseInt(mode, 16)).length, 0);
+  }
+});

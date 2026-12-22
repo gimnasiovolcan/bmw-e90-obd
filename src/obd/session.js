@@ -24,8 +24,9 @@ export function ecuName(ecu) {
 const lastLine = (reply) => reply.trim().split(/[\r\n]+/).at(-1).trim().toUpperCase();
 
 function notElm(text) {
-  const error = new ObdError('NOT_ELM327', `Este adaptador no responde como un ELM327: contesta «${text}» a todas las órdenes. `
-    + 'No se ha podido hablar con el coche. Algunos lectores (como el de Carly) solo funcionan con su propia app.');
+  const error = new ObdError('NOT_ELM327', `Este adaptador no está respondiendo como un ELM327: contesta «${text}» a todas las órdenes `
+    + 'y no se ha podido hablar con el coche. Con el lector de Carly ha pasado alguna vez: pon el contacto, '
+    + 'cierra la app de Carly, desconecta y vuelve a conectar.');
   error.reply = text;
   return error;
 }
@@ -53,7 +54,8 @@ export class ObdSession {
         answered++;
         if (cmd === 'ATH1') headers = reply;
         const text = reply.trim().replace(/\s*[\r\n]+\s*/g, ' | ');
-        if (text && !['OK', '?'].includes(lastLine(reply))) repeats.set(text, (repeats.get(text) ?? 0) + 1);
+        // Un «ERROR 1002» repetido es un adaptador que rechaza órdenes opcionales, no uno que no entiende nada.
+        if (text && !['OK', '?'].includes(lastLine(reply)) && !detectError(reply)) repeats.set(text, (repeats.get(text) ?? 0) + 1);
       } catch (e) {
         if (e.code !== 'TIMEOUT') throw e;
         if (!answered) {
@@ -107,7 +109,10 @@ export class ObdSession {
 
   async readVoltage() {
     const reply = await this.#optional('ATRV');
-    return reply && /^\d+(\.\d+)?\s*V$/i.test(reply) ? reply : null;
+    // Algunos adaptadores (el de Carly) devuelven el número sin la «V».
+    const match = reply && /^(\d+(?:\.\d+)?)\s*V?$/i.exec(reply);
+    if (!match) return null;
+    return /V$/i.test(reply) ? reply : `${match[1]} V`;
   }
 
   /** Petición OBD. NO DATA no es un error: devuelve noData. Lo que no se entiende, sí lo es. */
