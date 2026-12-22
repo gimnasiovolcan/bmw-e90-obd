@@ -61,26 +61,35 @@ function hexLines(raw) {
     .filter((l) => /^[0-9A-F]+$/.test(l));
 }
 
-function parseCan(lines) {
+// `bad` recibe las líneas que no se pueden interpretar (parseResponse las ignora).
+function parseCan(lines, bad = () => {}) {
   const out = [];
   const pending = new Map();
   for (const line of lines) {
     // 11 bits: cabecera de 3 dígitos (longitud total impar). 29 bits: 8 dígitos (par).
     const headerLen = line.length % 2 === 1 ? 3 : 8;
-    if (line.length < headerLen + 4) continue;
+    if (line.length < headerLen + 4) {
+      bad(line);
+      continue;
+    }
     const ecu = line.slice(0, headerLen);
     const data = toBytes(line.slice(headerLen));
     const type = data[0] >> 4;
     if (type === 0) {
       const len = data[0] & 0x0f;
       if (len > 0 && data.length > len) out.push({ ecu, bytes: data.slice(1, 1 + len) });
+      else bad(line);
     } else if (type === 1) {
       const length = ((data[0] & 0x0f) << 8) | data[1];
-      pending.set(ecu, { length, bytes: data.slice(2), next: 1 });
+      pending.set(ecu, { length, bytes: data.slice(2), next: 1, line });
     } else if (type === 2) {
       const msg = pending.get(ecu);
-      if (!msg) continue;
+      if (!msg) {
+        bad(line);
+        continue;
+      }
       if ((data[0] & 0x0f) !== msg.next) {
+        bad(line);
         pending.delete(ecu); // trama perdida: mejor descartar que inventar datos
         continue;
       }
@@ -90,16 +99,22 @@ function parseCan(lines) {
         out.push({ ecu, bytes: msg.bytes.slice(0, msg.length) });
         pending.delete(ecu);
       }
+    } else if (type !== 3) { // 3 = control de flujo, no lleva datos
+      bad(line);
     }
   }
+  for (const { line } of pending.values()) bad(line); // mensaje incompleto
   return out;
 }
 
 // K-line: 3 bytes de cabecera + datos + checksum. Cada línea es un mensaje independiente.
-function parseLegacy(lines) {
+function parseLegacy(lines, bad = () => {}) {
   const out = [];
   for (const line of lines) {
-    if (line.length % 2 !== 0 || line.length < 10) continue;
+    if (line.length % 2 !== 0 || line.length < 10) {
+      bad(line);
+      continue;
+    }
     const bytes = toBytes(line);
     out.push({ ecu: line.slice(4, 6), bytes: bytes.slice(3, -1) });
   }
@@ -114,6 +129,39 @@ function parseLegacy(lines) {
 export function parseResponse(raw, family) {
   const lines = hexLines(raw);
   return family === 'can' ? parseCan(lines) : parseLegacy(lines);
+}
+
+export function unrecognized(raw) {
+  const text = String(raw).replace(/[\0>]/g, '').trim().replace(/\s*[\r\n]+\s*/g, ' | ').slice(0, 80);
+  return new ObdError('UNRECOGNIZED', `Respuesta no reconocida del adaptador: «${text || '(vacía)'}»`);
+}
+
+// Una positiva de averías sin sus bytes de datos no puede contar como «0 códigos».
+function completeDtcs(bytes, family) {
+  if (family !== 'can') return bytes.length >= 3;
+  return bytes.length >= 2 && bytes.length >= 2 + bytes[1] * 2;
+}
+
+/**
+ * Como parseResponse, pero para creerse una respuesta: todas las líneas deben ser datos
+ * hexadecimales coherentes del servicio pedido (positiva o 7F). Si no, lanza UNRECOGNIZED.
+ */
+export function parseReply(raw, family, service) {
+  const lines = cleanLines(raw).map((l) => l.replace(/\s+/g, ''));
+  let valid = lines.length > 0 && lines.every((l) => /^[0-9A-F]+$/.test(l));
+  const bad = () => { valid = false; };
+  const messages = !valid ? [] : family === 'can' ? parseCan(lines, bad) : parseLegacy(lines, bad);
+  for (const { bytes } of messages) {
+    if (bytes[0] === 0x7f) {
+      if (bytes.length < 3 || bytes[1] !== service) bad();
+    } else if (bytes[0] !== service + 0x40) {
+      bad();
+    } else if ([0x03, 0x07, 0x0a].includes(service) && !completeDtcs(bytes, family)) {
+      bad();
+    }
+  }
+  if (!valid) throw unrecognized(raw);
+  return messages;
 }
 
 export const NRC = {

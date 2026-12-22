@@ -1,5 +1,5 @@
 // Cambia VERSION al publicar cualquier cambio para renovar la caché.
-const VERSION = 'v3';
+const VERSION = 'v4';
 const CACHE = `e90obd-${VERSION}`;
 const SHELL = [
   './', 'index.html', 'styles.css', 'manifest.webmanifest', 'icon.svg',

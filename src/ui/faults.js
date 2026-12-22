@@ -41,6 +41,20 @@ export function dtcNotes(result) {
   return notes;
 }
 
+/** Titular de la lectura. «0 códigos» exige que alguna centralita haya contestado de verdad al modo 03. */
+export function dtcSummary(result) {
+  const { ecus, noData } = result.stored;
+  if (!ecus.length) {
+    return {
+      isError: true,
+      text: noData ? 'El coche no respondió a la lectura de averías confirmadas.'
+        : 'El coche ha rechazado la lectura de averías confirmadas: no se sabe si hay alguna.',
+    };
+  }
+  const total = KINDS.reduce((n, [k]) => n + result[k].ecus.reduce((m, e) => m + e.codes.length, 0), 0);
+  return { isError: false, text: `Lectura completada: ${total} códigos.` };
+}
+
 function render(result, status) {
   const groups = new Map();
   for (const [kind, label] of KINDS) {
@@ -51,13 +65,15 @@ function render(result, status) {
     }
   }
   const out = [];
+  if (state.info?.simulated) out.push(h('p', { class: 'warning' }, 'Datos inventados del simulador: no son de tu coche.'));
   out.push(h('p', { class: `mil ${status?.mil ? 'on' : ''}` },
     !status ? 'Testigo de motor: sin datos'
       : status.mil ? `Testigo de motor ENCENDIDO · ${status.count} códigos` : 'Testigo de motor apagado'));
   for (const [ecu, items] of [...groups].sort()) {
     out.push(h('h3', {}, `${ecuName(ecu)} · ${ecu}`));
     if (!items.length) {
-      out.push(h('p', { class: 'muted' }, 'Sin averías.'));
+      const answered = result.stored.ecus.some((e) => e.ecu === ecu);
+      out.push(h('p', { class: 'muted' }, answered ? 'Sin averías.' : 'Sin respuesta a las averías confirmadas.'));
       continue;
     }
     out.push(h('ul', { class: 'dtc-list' }, items.map(({ code, kind, label }) => h('li', {},
@@ -73,19 +89,14 @@ function render(result, status) {
 async function read() {
   const { session } = state;
   say('Leyendo averías…');
+  $('#faults-result').replaceChildren(); // si falla, que no quede a la vista una lectura anterior
   const status = await session.readStatus();
   const result = await session.readDtcs();
   if (state.session !== session) return '';
   render(result, status);
-  if (result.stored.noData) {
-    const message = 'El coche no ha respondido a la lectura de averías confirmadas.';
-    say(message, true);
-    return message;
-  }
-  const total = KINDS.reduce((n, [k]) => n + result[k].ecus.reduce((m, e) => m + e.codes.length, 0), 0);
-  const message = `Lectura completada: ${total} códigos.`;
-  say(message);
-  return message;
+  const { text, isError } = dtcSummary(result);
+  say(text, isError);
+  return text;
 }
 
 async function guard(task) {

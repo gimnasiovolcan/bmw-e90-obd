@@ -2,7 +2,7 @@
 
 Aplicación web de diagnosis OBD2 para BMW Serie 3 E90 (2005-2011) con un adaptador tipo ELM327 por Bluetooth LE. Lee y borra averías genéricas, muestra datos en vivo, graba un registro exportable a CSV y tiene un terminal.
 
-**Estado: probada solo con el simulador incluido. No se ha probado en un coche real ni con el adaptador Carly.**
+**Estado: las funciones de diagnosis solo se han probado con el simulador incluido, no en un coche real. El lector Carly CUA-V200 probado no es compatible (ver [Probar con el adaptador](#probar-con-el-adaptador)).**
 
 ## Ejecutar en el ordenador
 
@@ -55,6 +55,8 @@ Para probar en un Android sin publicar la app: activa la depuración USB, conect
 
 ## Probar con el adaptador
 
+Hace falta un adaptador que hable de verdad ELM327. El lector **Carly CUA-V200** probado se conecta por Bluetooth (servicio `ffe0`), pero responde el texto fijo `Health360` a todas las órdenes menos `ATI`: **no es compatible**. La app lo detecta, lo dice y no muestra averías ni datos en vivo.
+
 1. Enchufa el lector al puerto OBD (bajo el salpicadero, lado del conductor) y pon el contacto.
 2. Cierra la app de Carly: el adaptador solo admite una conexión a la vez. No lo emparejes desde los ajustes de Bluetooth del teléfono.
 3. Pulsa «Conectar por Bluetooth LE» y elige el adaptador.
@@ -86,7 +88,7 @@ Los datos, las averías y el VIN del simulador son inventados.
 - Borrar averías reinicia los monitores de diagnóstico y no elimina los códigos permanentes.
 - El consumo instantáneo es una estimación a partir del caudalímetro; en diésel puede desviarse muchísimo.
 - La velocidad de refresco depende del protocolo y del número de datos marcados: en línea K es lenta.
-- No se sabe si el adaptador Carly acepta comandos ELM327 en todas sus versiones ni qué servicios Bluetooth usa.
+- El lector Carly CUA-V200 probado no sirve (responde `Health360`); no se sabe cómo se comportan otras versiones de Carly.
 - La grabación se pausa al salir de «En vivo»/«Registro», al ocultar la app o al apagarse la pantalla, y se pierde al cerrar la página.
 
 ## Cambios y caché

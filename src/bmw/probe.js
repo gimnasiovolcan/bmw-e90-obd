@@ -4,7 +4,7 @@ import { cleanLines, detectError } from '../obd/parse.js';
 import { describeProtocol } from '../obd/session.js';
 
 // Debe coincidir con VERSION de sw.js (lo comprueba una prueba).
-export const APP_VERSION = 'v3';
+export const APP_VERSION = 'v4';
 const TIMEOUT = 12000; // la inicialización a 5 baudios tarda
 
 export const IDENTIFY = ['ATI', 'AT@1', 'AT@2', 'STI', 'STDI', 'ATRV', 'ATIGN', 'ATDP', 'ATDPN'];
@@ -33,7 +33,7 @@ export async function reinitSession(session, protocol) {
   try {
     return await session.init();
   } catch (error) {
-    if (!protocol || protocol === '0' || error.code === 'DISCONNECTED') throw error;
+    if (!protocol || protocol === '0' || error.code === 'DISCONNECTED' || error.code === 'NOT_ELM327') throw error;
     return session.init({ protocol });
   }
 }
@@ -56,6 +56,19 @@ export function classify(reply, service) {
 }
 
 const oneLine = (reply) => (reply === undefined ? 'sin respuesta' : cleanLines(reply).join(' | ') || 'vacía');
+
+/** Texto que el adaptador repite a casi todo (salvo OK, ? y los mensajes de error ELM), o null. */
+export function fixedReply(replies) {
+  const answered = [...replies].filter((r) => r !== undefined);
+  const counts = new Map();
+  for (const reply of answered) {
+    const text = reply.trim().replace(/\s*[\r\n]+\s*/g, ' | ');
+    if (!text || /^(OK|\?)$/i.test(text) || detectError(reply)) continue;
+    counts.set(text, (counts.get(text) ?? 0) + 1);
+  }
+  const [text, count] = [...counts].sort((a, b) => b[1] - a[1])[0] ?? [];
+  return count >= 3 && count > answered.length / 2 ? text : null;
+}
 
 /**
  * @param {(command: string, options: {timeout: number}) => Promise<string>} send
@@ -191,6 +204,8 @@ export async function runProbe(send, {
     ? classify(replies.get(`${block} ${command}`) ?? '', service) : 'no probado');
   const both = (block) => `identificación: ${kwp(block, '1A 80', 0x1a)}; averías: ${kwp(block, '18 02 FF FF', 0x18)}`;
   title('Resumen automático');
+  const fixed = fixedReply(replies.values());
+  if (fixed) out.push(`El adaptador devuelve «${fixed}» a casi todo: no es un ELM327 funcional`);
   out.push(
     `Chip: ATI = ${oneLine(replies.get('A ATI'))}; STI = ${oneLine(replies.get('A STI'))}`,
     `Protocolo OBD genérico: ${protocol && protocol !== '0' ? `${protocol} (${describeProtocol(protocol)})` : 'no detectado'}`,

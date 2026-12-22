@@ -17,7 +17,7 @@ function render() {
 }
 
 async function send(command) {
-  if (state.status !== 'on' || state.probing || !command.trim()) return;
+  if (!state.elm || state.status === 'connecting' || state.probing || !command.trim()) return;
   if (/^\s*at/i.test(command)) dirty = true;
   try {
     await state.elm.command(command, { timeout: Math.max(12000, state.elm.timeout) });
@@ -38,7 +38,7 @@ export function initTerminal() {
     button.addEventListener('click', () => send(button.dataset.command));
   }
   const update = () => {
-    const off = state.status !== 'on';
+    const off = state.status !== 'on' && state.status !== 'limited';
     for (const el of document.querySelectorAll('.quick button, #term-form input, #term-form button')) {
       el.disabled = off || state.probing;
     }

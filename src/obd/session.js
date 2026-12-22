@@ -1,5 +1,5 @@
 // Operaciones OBD2 de alto nivel sobre la capa ELM. Sin DOM.
-import { ObdError, detectError, parseResponse, splitResponses } from './parse.js';
+import { ObdError, detectError, parseReply, parseResponse, splitResponses, unrecognized } from './parse.js';
 import { BITMAP_PIDS, decodePid, decodeStatus, hex2, supportedFromBitmap } from './pids.js';
 import { decodeDtcMessages } from './dtc.js';
 
@@ -21,6 +21,15 @@ export function ecuName(ecu) {
   return `Centralita ${ecu}`;
 }
 
+const lastLine = (reply) => reply.trim().split(/[\r\n]+/).at(-1).trim().toUpperCase();
+
+function notElm(text) {
+  const error = new ObdError('NOT_ELM327', `Este adaptador no responde como un ELM327: contesta «${text}» a todas las órdenes. `
+    + 'No se ha podido hablar con el coche. Algunos lectores (como el de Carly) solo funcionan con su propia app.');
+  error.reply = text;
+  return error;
+}
+
 export class ObdSession {
   constructor(elm) {
     this.elm = elm;
@@ -36,10 +45,15 @@ export class ObdSession {
     });
     onStep('Configurando el adaptador…');
     let answered = 0;
+    let headers = null; // respuesta a ATH1
+    const repeats = new Map(); // texto que no es OK ni ? -> órdenes que lo han recibido
     for (const cmd of RESTORE.concat(`ATSP${protocol}`)) {
       try {
-        await this.elm.command(cmd);
+        const reply = await this.elm.command(cmd);
         answered++;
+        if (cmd === 'ATH1') headers = reply;
+        const text = reply.trim().replace(/\s*[\r\n]+\s*/g, ' | ');
+        if (text && !['OK', '?'].includes(lastLine(reply))) repeats.set(text, (repeats.get(text) ?? 0) + 1);
       } catch (e) {
         if (e.code !== 'TIMEOUT') throw e;
         if (!answered) {
@@ -47,8 +61,13 @@ export class ObdSession {
         }
       }
     }
+    for (const [text, count] of repeats) {
+      if (count >= 3) throw notElm(text.slice(0, 80));
+    }
+    // Sin cabeceras no se puede saber qué centralita contesta.
+    if (headers !== null && lastLine(headers) !== 'OK') throw unrecognized(headers);
     const adapter = (await this.#optional('ATI')) ?? 'Desconocido';
-    const voltage = await this.#optional('ATRV');
+    const voltage = await this.readVoltage();
 
     onStep('Buscando el protocolo del coche (puede tardar unos segundos)…');
     const reply = await this.elm.command('0100', { timeout: Math.max(firstTimeout, this.elm.timeout) });
@@ -60,11 +79,13 @@ export class ObdSession {
     }
     let num = ((await this.#optional('ATDPN')) ?? '').replace(/\s/g, '').toUpperCase();
     if (num.length > 1 && num.startsWith('A')) num = num.slice(1);
+    if (!/^[0-9A-C]$/.test(num)) num = '';
     this.protocol = num;
     if (num) this.family = '6789'.includes(num) ? 'can' : 'legacy';
-    else this.family = parseResponse(reply, 'can').some((m) => m.ecu.startsWith('7E')) ? 'can' : 'legacy';
-    if (!parseResponse(reply, this.family).some((m) => m.bytes[0] === 0x41)) {
-      throw new ObdError('BAD_REPLY', 'Respuesta del coche no reconocida. Copia el informe de conexión.');
+    else this.family = parseResponse(reply, 'can').some((m) => /^(7E|18DA)/.test(m.ecu)) ? 'can' : 'legacy';
+    // Solo hay coche si alguna centralita contesta 41 00 con su mapa de PIDs.
+    if (!parseResponse(reply, this.family).some((m) => m.bytes[0] === 0x41 && m.bytes[1] === 0x00 && m.bytes.length >= 6)) {
+      throw unrecognized(reply);
     }
     return { adapter, voltage, protocol: num, family: this.family, protocolName: describeProtocol(num) };
   }
@@ -84,23 +105,31 @@ export class ObdSession {
     }
   }
 
-  readVoltage() {
-    return this.#optional('ATRV');
+  async readVoltage() {
+    const reply = await this.#optional('ATRV');
+    return reply && /^\d+(\.\d+)?\s*V$/i.test(reply) ? reply : null;
   }
 
-  /** Petición OBD. NO DATA no es un error: devuelve noData. */
+  /** Petición OBD. NO DATA no es un error: devuelve noData. Lo que no se entiende, sí lo es. */
   async request(hex, options) {
     const reply = await this.elm.command(hex, options);
     const error = detectError(reply);
     if (error === 'NO_DATA') return { messages: [], noData: true };
     if (error) throw new ObdError(error);
-    return { messages: parseResponse(reply, this.family), noData: false };
+    return { messages: parseReply(reply, this.family, parseInt(hex.slice(0, 2), 16)), noData: false };
   }
 
   async readSupported() {
     const supported = new Set();
     for (const base of BITMAP_PIDS) {
-      const { messages } = await this.request(`01${hex2(base)}`);
+      let messages;
+      try {
+        ({ messages } = await this.request(`01${hex2(base)}`));
+      } catch (error) {
+        // Sin el primer bloque no hay conexión; los siguientes solo añaden datos.
+        if (!base || error.code !== 'UNRECOGNIZED') throw error;
+        break;
+      }
       for (const { bytes } of messages) {
         if (bytes[0] === 0x41 && bytes[1] === base && bytes.length >= 6) {
           supportedFromBitmap(base, bytes.slice(2, 6)).forEach((p) => supported.add(p));
@@ -149,7 +178,7 @@ export class ObdSession {
     const reply = await this.elm.command('04', { timeout: Math.max(10000, this.elm.timeout) });
     const error = detectError(reply);
     if (error) throw new ObdError(error);
-    const { positive, negative } = splitResponses(parseResponse(reply, this.family), 0x04);
+    const { positive, negative } = splitResponses(parseReply(reply, this.family, 0x04), 0x04);
     return { ok: positive.length > 0 && negative.length === 0, positive, negative };
   }
 

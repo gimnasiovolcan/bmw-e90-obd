@@ -6,12 +6,15 @@ import { emit, on, state } from './state.js';
 let controller = null;
 let report = '';
 
+// 'limited' = adaptador que no habla ELM327: la prueba sirve para documentarlo.
+const usable = () => state.status === 'on' || state.status === 'limited';
+
 function update() {
-  $('#btn-probe').disabled = state.status !== 'on' || state.probing || state.faultsBusy;
+  $('#btn-probe').disabled = !usable() || state.probing || state.faultsBusy;
 }
 
 async function start() {
-  if (state.status !== 'on' || state.probing || state.faultsBusy) return;
+  if (!usable() || state.probing || state.faultsBusy) return;
   const { elm, session, transport } = state;
   const { name, service, characteristic } = transport.info;
   controller = new AbortController();
@@ -25,7 +28,7 @@ async function start() {
   try {
     const result = await runProbe((command, options) => elm.command(command, options), {
       signal: controller.signal,
-      reinit: (protocol) => reinitSession(session, protocol),
+      reinit: session ? (protocol) => reinitSession(session, protocol) : undefined,
       adapter: [name, service, characteristic].filter(Boolean).join(' · '),
       onProgress: (step, total) => {
         $('#probe-progress').textContent = `Paso ${step} de ${total} · no bloquees la pantalla`;
@@ -64,7 +67,7 @@ export function initProbe() {
     navigator.share({ title: 'Prueba de compatibilidad BMW', text: report }).catch(() => {});
   });
   on('status', (status) => {
-    if (status !== 'on') controller?.abort();
+    if (status === 'off' || status === 'connecting') controller?.abort();
     update();
   });
   on('busy', update);

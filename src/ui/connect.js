@@ -19,7 +19,10 @@ function setMessage(text, isError = false) {
 function setStatus(status) {
   state.status = status;
   const pill = $('#status-pill');
-  pill.textContent = { off: 'Sin conexión', connecting: 'Conectando…', on: 'Conectado' }[status];
+  pill.textContent = {
+    off: 'Sin conexión', connecting: 'Conectando…', on: 'Conectado', limited: 'No compatible',
+  }[status];
+  if (status === 'on' && state.info?.simulated) pill.textContent = 'Simulador';
   pill.dataset.status = status;
   for (const id of ['#btn-ble', '#btn-serial', '#btn-sim']) $(id).disabled = status !== 'off';
   $('#btn-disconnect').hidden = status === 'off';
@@ -81,6 +84,7 @@ async function connect(transport) {
     state.session = session;
     const info = await session.init({ onStep: setMessage });
     info.name = transport.info.name;
+    info.simulated = transport instanceof SimulatorTransport;
     setMessage('Leyendo datos del coche…');
     state.supported = await session.readSupported();
     // Lo siguiente es informativo: si falla, la conexión sigue siendo válida.
@@ -96,8 +100,17 @@ async function connect(transport) {
     setStatus('on');
   } catch (error) {
     if (id !== attempt) return;
-    attempt++;
     initialising = false;
+    if (error.code === 'NOT_ELM327') {
+      // El enlace sigue abierto solo para el Terminal y la prueba BMW; Averías y En vivo exigen 'on'.
+      state.session = null;
+      showReport(transport, init);
+      $('#report').open = true;
+      setMessage(`${error.message} La conexión queda abierta solo para el Terminal y la prueba BMW.`, true);
+      setStatus('limited');
+      return;
+    }
+    attempt++;
     const cancelled = /cancel|chooser|no device selected|user gesture/i.test(error.message);
     showReport(transport, init);
     if (!cancelled) $('#report').open = true;
