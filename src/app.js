@@ -7,6 +7,7 @@ import { initTerminal } from './ui/terminal.js';
 import { initProbe } from './ui/probe.js';
 import { emit, state } from './ui/state.js';
 import { isNativeApp } from './transport/native.js';
+import { APP_VERSION } from './bmw/probe.js';
 
 function showScreen(name) {
   state.screen = name;
@@ -23,6 +24,8 @@ for (const tab of document.querySelectorAll('[data-screen]')) {
   tab.addEventListener('click', () => showScreen(tab.dataset.screen));
 }
 
+// La versión que está cargada de verdad (la caché puede ir por detrás de la publicada).
+$('#app-version').textContent = APP_VERSION;
 initConnect();
 initFaults();
 initLive();
