@@ -182,7 +182,7 @@ export function initConnect() {
 
   // Refresca la tensión de batería al volver a la pantalla de conexión.
   on('screen', async (screen) => {
-    if (screen !== 'connect' || state.status !== 'on') return;
+    if (screen !== 'connect' || state.status !== 'on' || state.probing) return;
     const { session, info } = state;
     const voltage = await session.readVoltage().catch(() => null);
     if (voltage && state.info === info) {

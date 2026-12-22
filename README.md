@@ -63,6 +63,12 @@ Para probar en un Android sin publicar la app: activa la depuración USB, conect
 
 Antes de borrar averías, léelas y apúntalas. Borra con el motor parado y el contacto puesto.
 
+## Prueba de compatibilidad BMW
+
+En **Terminal**, el botón «Prueba de compatibilidad BMW» sirve para averiguar qué chip lleva el adaptador y qué buses y peticiones de BMW acepta el coche, antes de implementar la diagnosis por módulos. Es **solo lectura**: identifica el adaptador, repite las lecturas genéricas y pide identificación y averías a la centralita del motor (y a otras direcciones por D-CAN) por línea K y por CAN. No borra, no escribe ni cambia de sesión de diagnóstico.
+
+Con el contacto puesto tarda 1–2 minutos; no bloquees la pantalla. Se puede cancelar, y en cualquier caso al terminar se vuelve a la configuración normal. El resultado se puede copiar o compartir. **El informe incluye el número de bastidor (VIN)**: ten cuidado con dónde lo pegas.
+
 ## Simulador
 
 En «Conexión», elige perfil y pulsa «Usar simulador»:
@@ -92,6 +98,7 @@ Tras modificar cualquier archivo publicado, sube `VERSION` en `sw.js` (y añade 
 ```
 src/transport/  ble, native (app iOS), serial y simulador (interfaz común)
 src/elm.js      cola de comandos ELM327
+src/bmw/        prueba de compatibilidad BMW (solo lectura, sin DOM)
 src/obd/        analizador, PIDs, DTC, CSV y sesión (sin DOM)
 src/ui/         pantallas
 test/           pruebas con node:test

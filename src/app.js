@@ -4,6 +4,7 @@ import { initFaults } from './ui/faults.js';
 import { initLive } from './ui/live.js';
 import { initLog } from './ui/log.js';
 import { initTerminal } from './ui/terminal.js';
+import { initProbe } from './ui/probe.js';
 import { emit, state } from './ui/state.js';
 import { isNativeApp } from './transport/native.js';
 
@@ -27,6 +28,7 @@ initFaults();
 initLive();
 initLog();
 initTerminal();
+initProbe();
 showScreen('connect');
 $('#boot-error')?.remove();
 

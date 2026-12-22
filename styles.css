@@ -139,6 +139,9 @@ pre {
 .bar-fill { display: block; height: 100%; width: 0; background: var(--accent); transition: width .25s linear; }
 .spark { display: block; width: 100%; height: 36px; color: var(--accent); }
 
+#probe > button, #probe-running button { width: 100%; }
+#probe p { margin: 8px 0; }
+
 #term-log {
   height: 45vh;
   min-height: 200px;

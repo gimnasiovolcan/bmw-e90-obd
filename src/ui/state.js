@@ -33,6 +33,8 @@ export const state = {
   info: null,
   screen: 'connect',
   recording: false,
+  probing: false, // prueba BMW en curso: nadie más manda comandos
+  faultsBusy: false,
   traffic: [],
 };
 

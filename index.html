@@ -104,6 +104,22 @@
 
     <section id="screen-terminal" class="screen" aria-label="Terminal" hidden>
       <p id="term-offline" class="notice">Conecta primero con el coche o el simulador.</p>
+      <section id="probe" class="panel" aria-label="Prueba de compatibilidad BMW">
+        <button type="button" id="btn-probe" class="primary">Prueba de compatibilidad BMW</button>
+        <p class="muted">Solo lectura: no borra ni modifica nada. Tarda 1–2 minutos, con el contacto puesto.</p>
+        <div id="probe-running" hidden>
+          <p id="probe-progress" role="status" aria-live="polite"></p>
+          <button type="button" id="btn-probe-cancel">Cancelar</button>
+        </div>
+        <div id="probe-output" hidden>
+          <p id="probe-result" class="muted" aria-live="polite"></p>
+          <div class="row">
+            <button type="button" id="btn-probe-copy">Copiar</button>
+            <button type="button" id="btn-probe-share" hidden>Compartir</button>
+          </div>
+          <pre id="probe-report" tabindex="0"></pre>
+        </div>
+      </section>
       <p class="warning">Atención: los comandos se envían tal cual, sin filtrar. Un comando equivocado puede modificar datos del coche.</p>
       <div id="term-log" role="log" aria-live="polite" tabindex="0"></div>
       <div class="quick">

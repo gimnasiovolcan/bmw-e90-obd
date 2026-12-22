@@ -1,7 +1,7 @@
 import { describeDtc } from '../obd/dtc.js';
 import { ecuName } from '../obd/session.js';
 import { $, h } from './dom.js';
-import { on, state } from './state.js';
+import { emit, on, state } from './state.js';
 
 const KINDS = [
   ['stored', 'Confirmada'],
@@ -13,7 +13,7 @@ const TITLES = { stored: 'confirmadas (modo 03)', pending: 'pendientes (modo 07)
 let busy = false;
 
 function update() {
-  const off = state.status !== 'on' || busy;
+  const off = state.status !== 'on' || busy || state.probing;
   $('#btn-read').disabled = off;
   $('#btn-clear').disabled = off;
   $('#faults-offline').hidden = state.status === 'on';
@@ -24,13 +24,27 @@ const say = (text, isError = false) => {
   $('#faults-message').classList.toggle('error', isError);
 };
 
-function render(result, status) {
-  const groups = new Map();
+/** Avisos sobre los modos que no han contestado. El 0A falta en los coches antiguos: no es un fallo. */
+export function dtcNotes(result) {
   const notes = [];
-  for (const [kind, label] of KINDS) {
+  for (const [kind] of KINDS) {
     const { ecus, negative, noData } = result[kind];
+    if (kind === 'permanent') {
+      if (!ecus.length && (noData || negative.length)) {
+        notes.push('Este coche no guarda averías permanentes (modo 0A); es normal en coches anteriores a 2010.');
+      }
+      continue;
+    }
     if (noData) notes.push(`Sin respuesta para las averías ${TITLES[kind]}: puede que el coche no admita ese modo.`);
     for (const n of negative) notes.push(`${ecuName(n.ecu)} rechaza la lectura de averías ${TITLES[kind]}: ${n.message}.`);
+  }
+  return notes;
+}
+
+function render(result, status) {
+  const groups = new Map();
+  for (const [kind, label] of KINDS) {
+    const { ecus } = result[kind];
     for (const { ecu, codes } of ecus) {
       if (!groups.has(ecu)) groups.set(ecu, []);
       for (const code of codes) groups.get(ecu).push({ code, kind, label });
@@ -51,7 +65,7 @@ function render(result, status) {
       h('span', { class: `chip ${kind}` }, label),
       h('p', {}, describeDtc(code).text)))));
   }
-  out.push(...notes.map((n) => h('p', { class: 'muted' }, n)));
+  out.push(...dtcNotes(result).map((n) => h('p', { class: 'muted' }, n)));
   $('#faults-result').replaceChildren(...out);
 }
 
@@ -75,8 +89,10 @@ async function read() {
 }
 
 async function guard(task) {
-  if (busy || state.status !== 'on') return;
+  if (busy || state.probing || state.status !== 'on') return;
   busy = true;
+  state.faultsBusy = true;
+  emit('busy');
   update();
   try {
     await task();
@@ -84,6 +100,8 @@ async function guard(task) {
     say(error.message, true);
   } finally {
     busy = false;
+    state.faultsBusy = false;
+    emit('busy');
     update();
   }
 }
@@ -113,6 +131,7 @@ export function initFaults() {
   dialog.addEventListener('close', () => {
     if (dialog.returnValue === 'confirm') guard(clear);
   });
+  on('probe', update);
   on('status', (status) => {
     if (status === 'connecting') {
       $('#faults-result').replaceChildren();

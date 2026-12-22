@@ -28,7 +28,7 @@ export class ObdSession {
     this.protocol = null;
   }
 
-  async init({ onStep = () => {}, firstTimeout = 12000 } = {}) {
+  async init({ onStep = () => {}, firstTimeout = 12000, protocol = '0' } = {}) {
     onStep('Reiniciando el adaptador…');
     // ATZ puede devolver basura o no contestar en algunos clones: no es fatal.
     await this.elm.command('ATZ', { timeout: Math.max(this.elm.timeout, 5000) }).catch((e) => {
@@ -36,7 +36,7 @@ export class ObdSession {
     });
     onStep('Configurando el adaptador…');
     let answered = 0;
-    for (const cmd of RESTORE.concat('ATSP0')) {
+    for (const cmd of RESTORE.concat(`ATSP${protocol}`)) {
       try {
         await this.elm.command(cmd);
         answered++;
